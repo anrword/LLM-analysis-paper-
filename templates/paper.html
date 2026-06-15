@@ -1,0 +1,307 @@
+{% extends "layout.html" %}
+{% block title %}{{ paper.paper_id }} - 论文详情{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h2>📄 {{ paper.paper_id }}
+    <a href="https://arxiv.org/abs/{{ paper.paper_id }}" target="_blank" class="btn btn-primary" style="font-size:12px;padding:4px 10px;margin-left:12px;vertical-align:middle;">📎 arXiv 原文</a>
+  </h2>
+  <p style="font-size:15px;margin-bottom:8px;">{{ paper.title }}</p>
+  <p class="muted">{{ paper.abstract[:300] if paper.abstract else '（无摘要）' }}</p>
+  <div style="margin-top:12px;display:flex;gap:20px;font-size:14px;align-items:center;flex-wrap:wrap;">
+    <span>📊 卡片数: <strong>{{ paper.table_cards|length }}</strong></span>
+    <span>🔄 对比对手: <strong>{{ opponent_count }}</strong> 篇</span>
+    <span>📂 涉及数据集: <strong>{{ datasets_involved|join(', ') or '无' }}</strong></span>
+    <button class="btn btn-primary" style="margin-left:auto;background:#27ae60;" onclick="startReload('{{ paper.paper_id }}')">🔄 重新提取</button>
+    <form method="POST" action="/paper/{{ paper.paper_id }}/compare-all" style="margin:0;" onsubmit="return confirm('将 {{ paper.paper_id }} 与数据库中所有其他论文对比？\n这将调用 LLM 逐对打分，可能需要几分钟。')">
+      <button type="submit" class="btn btn-primary" style="background:#f39c12;">⚖️ 一键对比</button>
+    </form>
+  </div>
+</div>
+
+<!-- 终端日志窗口 -->
+<div id="terminal-card" class="card" style="display:none;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+    <h2 style="margin:0;">🖥️ 提取进度</h2>
+    <span id="term-status" style="font-size:13px;color:var(--warning);">⏳ 运行中...</span>
+  </div>
+  <div id="terminal" style="background:#1a1a2e;color:#00ff88;border-radius:8px;padding:16px;font-family:'SF Mono','Menlo','Courier New',monospace;font-size:12px;line-height:1.7;max-height:500px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;"></div>
+  <div style="margin-top:12px;display:flex;gap:12px;">
+    <button id="btn-refresh" class="btn btn-primary" style="display:none;" onclick="location.reload()">🔄 刷新页面查看新卡片</button>
+    <span id="term-error" style="color:var(--danger);font-size:13px;display:none;"></span>
+  </div>
+</div>
+
+<script>
+var eventSource = null;
+var terminalAutoScroll = true;
+
+function startReload(paperId) {
+  if (!confirm('确认重新提取论文 ' + paperId + '？\n这将调用 LLM 重新解析所有表格，可能需要几分钟。')) return;
+
+  // 显示终端
+  var card = document.getElementById('terminal-card');
+  card.style.display = 'block';
+  var term = document.getElementById('terminal');
+  term.textContent = '';
+  document.getElementById('term-status').innerHTML = '⏳ 启动中...';
+  document.getElementById('term-status').style.color = 'var(--warning)';
+  document.getElementById('btn-refresh').style.display = 'none';
+  document.getElementById('term-error').style.display = 'none';
+
+  // 提交 POST 触发提取
+  fetch('/paper/' + paperId + '/reload', { method: 'POST' })
+    .then(function() {
+      // 连接 SSE 流
+      connectSSE(paperId);
+    })
+    .catch(function(err) {
+      term.textContent += '❌ 请求失败: ' + err + '\n';
+    });
+}
+
+function connectSSE(paperId) {
+  if (eventSource) eventSource.close();
+
+  var term = document.getElementById('terminal');
+  eventSource = new EventSource('/paper/' + paperId + '/reload/stream');
+
+  eventSource.onmessage = function(event) {
+    var data = JSON.parse(event.data);
+
+    if (data.status === 'running') {
+      term.textContent += data.line + '\n';
+      if (terminalAutoScroll) {
+        term.scrollTop = term.scrollHeight;
+      }
+      document.getElementById('term-status').innerHTML = '⏳ 运行中...';
+    } else if (data.status === 'done') {
+      term.textContent += '\n✅ ' + data.line + '\n';
+      term.scrollTop = term.scrollHeight;
+      document.getElementById('term-status').innerHTML = '✅ 完成';
+      document.getElementById('term-status').style.color = 'var(--success)';
+      document.getElementById('btn-refresh').style.display = 'inline-block';
+      eventSource.close();
+    } else if (data.status === 'error') {
+      term.textContent += '\n❌ ' + data.line + '\n';
+      term.scrollTop = term.scrollHeight;
+      document.getElementById('term-status').innerHTML = '❌ 失败';
+      document.getElementById('term-status').style.color = 'var(--danger)';
+      var errEl = document.getElementById('term-error');
+      errEl.textContent = data.line;
+      errEl.style.display = 'block';
+      eventSource.close();
+    }
+    // heartbeat: 忽略
+  };
+
+  eventSource.onerror = function() {
+    // SSE 连接断开（任务完成后服务器会关闭），正常现象
+    if (eventSource.readyState === EventSource.CLOSED) {
+      // 检查是否是正常完成
+    }
+  };
+}
+
+// 终端滚动控制
+document.addEventListener('DOMContentLoaded', function() {
+  var term = document.getElementById('terminal');
+  if (term) {
+    term.addEventListener('scroll', function() {
+      terminalAutoScroll = (term.scrollTop + term.clientHeight >= term.scrollHeight - 20);
+    });
+  }
+
+  // 如果页面加载时就有正在进行的提取，自动连接
+  {% if extracting %}
+  document.getElementById('terminal-card').style.display = 'block';
+  connectSSE('{{ paper.paper_id }}');
+  {% endif %}
+});
+</script>
+
+<!-- 表格卡片 -->
+<div class="card">
+  <h2>📋 表格卡片（{{ paper.table_cards|length }} 张）</h2>
+  {% if paper.table_cards %}
+  {% for card in paper.table_cards %}
+  <div class="compare-item" style="border-left: 3px solid #3b8fd9;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+      <div style="flex:1;">
+        <strong>{{ card.card_id.split('__')[-1] }}</strong>
+        <span class="muted"> — {{ card.source_section }}</span>
+        <p style="margin:4px 0;">{{ card.table_caption[:120] }}</p>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px;font-size:13px;">
+          <span>📂 数据集: <strong>{{ card.dataset_norm or card.dataset_raw or '（无）' }}</strong></span>
+          <span>🔧 方法: {{ card.method }}</span>
+          <span>📏 条件: {{ card.conditions[:60] or '（无）' }}</span>
+        </div>
+        {% set metrics = card.metrics_norm or card.metrics_raw %}
+        {% if metrics %}
+        <div style="margin-top:8px;">
+          <span class="muted">指标: </span>
+          {% for key, val in metrics.items() %}
+          <span style="margin-right:12px;"><strong>{{ key }}</strong></span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+    {% if card.table_content %}
+    <div style="margin-top:8px;">
+      <span class="toggle-summary" onclick="toggleBtn('latex-{{ loop.index }}', this)">展开 LaTeX 源码 ▼</span>
+      <div id="latex-{{ loop.index }}" class="toggle-target" style="margin-top:4px;">
+        <div class="pre-wrap mono">{{ card.table_content }}</div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <div class="empty-state">
+    <p>该论文没有任何表格卡片</p>
+  </div>
+  {% endif %}
+</div>
+
+<!-- 对比画像 -->
+{% if match_by_dataset %}
+<div class="card">
+  <h2>📊 对比画像</h2>
+  {% set total_wins = namespace(val=0) %}
+  {% set total_losses = namespace(val=0) %}
+  {% set total_ties = namespace(val=0) %}
+  {% for ds, opponents in match_by_dataset.items() %}
+    {% for op_id, stats in opponents.items() %}
+      {% set total_wins.val = total_wins.val + stats.wins %}
+      {% set total_losses.val = total_losses.val + stats.losses %}
+      {% set total_ties.val = total_ties.val + stats.ties %}
+    {% endfor %}
+  {% endfor %}
+  <p style="margin-bottom:16px;font-size:14px;">
+    跨 <strong>{{ match_by_dataset|length }}</strong> 个数据集，与 <strong>{{ opponent_papers|length }}</strong> 篇论文进行了对比：
+    <span style="color:var(--success);font-weight:600;">🏆 {{ total_wins.val }} 胜</span> /
+    <span style="color:var(--danger);font-weight:600;">❌ {{ total_losses.val }} 负</span> /
+    <span>🤝 {{ total_ties.val }} 平</span>
+    {% if supplement.Medium or supplement.Low %}
+      <span class="muted">（高置信 {{ high_count }} 对不足 5 对，补充了 </span>
+      {% if supplement.Medium %}<span style="color:var(--warning);">{{ supplement.Medium }} 对中置信</span>{% endif %}
+      {% if supplement.Medium and supplement.Low %}、{% endif %}
+      {% if supplement.Low %}<span style="color:var(--danger);">{{ supplement.Low }} 对低置信</span>{% endif %}
+      <span class="muted">）</span>
+    {% elif total_count and total_count > high_count %}
+      <span class="muted">（仅展示高置信度对比，{{ high_count }}/{{ total_count }} 对）</span>
+    {% endif %}
+    {% if total_wins.val > total_losses.val and total_wins.val + total_losses.val > 0 %}
+      <span style="color:var(--success);"> — 整体占优</span>
+    {% elif total_losses.val > total_wins.val %}
+      <span style="color:var(--danger);"> — 整体劣势</span>
+    {% endif %}
+  </p>
+  {% for ds, opponents in match_by_dataset.items() %}
+  <div class="ds-group" style="margin-bottom:16px;">
+    <h4>📊 {{ ds }}</h4>
+    <table>
+      <thead>
+        <tr><th>对手论文</th><th>胜</th><th>负</th><th>平</th><th>高置信</th><th>总计</th><th>详情</th></tr>
+      </thead>
+      <tbody>
+        {% for op_id, stats in opponents.items() %}
+        <tr>
+          <td>
+            <a href="/paper/{{ op_id }}" class="mono">{{ op_id }}</a>
+          </td>
+          <td><span style="color:var(--success);font-weight:600;">{{ stats.wins }}</span></td>
+          <td><span style="color:var(--danger);font-weight:600;">{{ stats.losses }}</span></td>
+          <td>{{ stats.ties }}</td>
+          <td><span class="tag tag-high">{{ stats.high }}</span></td>
+          <td>{{ stats.total }}</td>
+          <td>
+            <a href="/paper/{{ paper.paper_id }}/vs/{{ op_id }}" class="btn btn-primary" style="font-size:11px;padding:4px 10px;">查看</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card">
+  <h2>📊 对比画像</h2>
+  <p class="muted">暂无比对数据，点击上方"⚖️ 一键对比"开始。将对本论文与库中所有其他论文逐一比对，仅对比数据集和指标均有重叠的表格对，已有结果不会重复调用 LLM。</p>
+</div>
+{% endif %}
+
+<!-- 对比历史 -->
+{% if comparisons %}
+<div class="card">
+  <h2>⚖️ 对比详情（{{ comparisons|length }}/{{ total_count }} 对
+    {% if supplement.Medium or supplement.Low %}，含补充{% endif %}）
+  </h2>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
+    {% for op in opponent_papers %}
+    <a href="/paper/{{ paper.paper_id }}/vs/{{ op }}" class="btn btn-primary" style="font-size:12px;">
+      vs {{ op }}
+    </a>
+    {% endfor %}
+  </div>
+
+  <table>
+    <thead>
+      <tr><th>对手</th><th>数据集</th><th>共同指标</th><th>结果</th><th>置信度</th><th>时间</th></tr>
+    </thead>
+    <tbody>
+      {% for c in comparisons[:50] %}
+      <tr>
+        <td>
+          {% set other = c.paper_id_b if c.paper_id_a == paper.paper_id else c.paper_id_a %}
+          <a href="/paper/{{ paper.paper_id }}/vs/{{ other }}" class="mono">{{ other }}</a>
+        </td>
+        <td>{{ c.dataset }}</td>
+        <td class="muted">{{ c.shared_metrics[:60] }}</td>
+        <td>
+          {% set my_side = 'A' if c.paper_id_a == paper.paper_id else 'B' %}
+          {% if c.winner == my_side %}
+          <span class="tag tag-win">🏆 胜</span>
+          {% elif c.winner == 'Tie' %}
+          <span class="tag tag-tie">🤝 平</span>
+          {% else %}
+          <span class="tag tag-low">✗ 负</span>
+          {% endif %}
+        </td>
+        <td>
+          <span class="tag tag-{{ c.confidence|lower }}">{{ c.confidence }}</span>
+          {% if c.confidence != 'High' %}<span style="font-size:11px;color:var(--muted);">补充</span>{% endif %}
+        </td>
+        <td class="muted">{{ c.run_time[:10] if c.run_time else '' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if comparisons|length > 50 %}
+  <p class="muted" style="margin-top:8px;">仅显示前 50 条（共 {{ comparisons|length }} 条）</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<!-- 历史排名 -->
+{% if rankings %}
+<div class="card">
+  <h2>🏅 历史排名</h2>
+  {% for r in rankings %}
+  <div class="ranking-card">
+    <div class="rank-badge">#{{ r.rank }}</div>
+    <div class="rank-body">
+      <h3>综合评分: {{ "%.3f"|format(r.overall_score) }} <span class="tag tag-{{ r.confidence|lower }}">{{ r.confidence }}</span></h3>
+      <p><strong>优势：</strong>{{ r.strengths[:80] }}</p>
+      <p><strong>劣势：</strong>{{ r.weaknesses[:80] }}</p>
+      <p><strong>结论：</strong>{{ r.verdict[:80] }}</p>
+      <p class="muted">时间: {{ r.run_time[:19] if r.run_time else '' }}</p>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% endblock %}

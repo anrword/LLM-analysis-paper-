@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(/bin/cat \"/Users/youchenbang/Desktop/毕业论文相关用表（同学）/具体的/.gitignore\")",
+      "Bash(python3 -c ' *)",
+      "Bash(python3 -m pip list)",
+      "Bash(pip3 install *)",
+      "Bash(diskutil list *)",
+      "Bash(python3 web_app.py)",
+      "Bash(curl -s http://localhost:5000)",
+      "Bash(curl -s http://localhost:8080)",
+      "Bash(curl -s http://localhost:8080/paper/2409.04459)",
+      "Bash(curl -s http://localhost:8080/runs)",
+      "Bash(open http://localhost:8080)",
+      "Bash(python3 step2_normalize.py)",
+      "Bash(pkill -f \"python3 web_app.py\")",
+      "Bash(pkill -f \"python3 -c.*web_app\")",
+      "Bash(lsof -ti:8080)",
+      "Bash(xargs kill)",
+      "Bash(xargs kill -9)",
+      "Bash(open http://localhost:8080/paper/2409.04459)"
+    ]
+  }
+}

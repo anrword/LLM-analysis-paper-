@@ -1,0 +1,79 @@
+{% extends "layout.html" %}
+{% block title %}对比进度 - 论文对比系统{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h2>⚖️ 论文对比进行中</h2>
+  <p>参与论文:
+    {% for pid in paper_ids %}
+    <a href="/paper/{{ pid }}" class="mono">{{ pid }}</a>{% if not loop.last %}, {% endif %}
+    {% endfor %}
+  </p>
+</div>
+
+<div id="terminal-card" class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+    <h2 style="margin:0;">🖥️ 对比进度</h2>
+    <span id="term-status" style="font-size:13px;color:var(--warning);">⏳ 运行中...</span>
+  </div>
+  <div id="terminal" style="background:#1a1a2e;color:#00ff88;border-radius:8px;padding:16px;font-family:'SF Mono','Menlo','Courier New',monospace;font-size:12px;line-height:1.7;max-height:500px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;"></div>
+  <div style="margin-top:12px;display:flex;gap:12px;align-items:center;">
+    <a id="btn-result" class="btn btn-primary" style="display:none;" href="/runs">📊 查看运行历史</a>
+    {% if anchor_paper %}
+    <a id="btn-back" class="btn btn-primary" style="display:none;" href="/paper/{{ anchor_paper }}">📄 返回论文详情</a>
+    {% endif %}
+    <span id="term-error" style="color:var(--danger);font-size:13px;display:none;"></span>
+  </div>
+</div>
+
+<script>
+var eventSource = null;
+var terminalAutoScroll = true;
+var term = document.getElementById('terminal');
+var statusEl = document.getElementById('term-status');
+
+(function connectSSE() {
+  eventSource = new EventSource('/compare/stream/{{ task_id }}');
+
+  eventSource.onmessage = function(event) {
+    var data = JSON.parse(event.data);
+
+    if (data.status === 'running') {
+      term.textContent += data.line + '\n';
+      if (terminalAutoScroll) term.scrollTop = term.scrollHeight;
+      statusEl.innerHTML = '⏳ 运行中...';
+    } else if (data.status === 'done') {
+      term.textContent += '\n✅ ' + data.line + '\n';
+      term.scrollTop = term.scrollHeight;
+      statusEl.innerHTML = '✅ 完成';
+      statusEl.style.color = 'var(--success)';
+      document.getElementById('btn-result').style.display = 'inline-block';
+      {% if anchor_paper %}
+      document.getElementById('btn-back').style.display = 'inline-block';
+      {% endif %}
+      eventSource.close();
+    } else if (data.status === 'error') {
+      term.textContent += '\n❌ ' + data.line + '\n';
+      term.scrollTop = term.scrollHeight;
+      statusEl.innerHTML = '❌ 失败';
+      statusEl.style.color = 'var(--danger)';
+      var errEl = document.getElementById('term-error');
+      errEl.textContent = data.line;
+      errEl.style.display = 'block';
+      eventSource.close();
+    }
+  };
+
+  eventSource.onerror = function() {
+    if (eventSource.readyState === EventSource.CLOSED) {
+      // 任务完成后服务器关闭 SSE
+    }
+  };
+})();
+
+term.addEventListener('scroll', function() {
+  terminalAutoScroll = (term.scrollTop + term.clientHeight >= term.scrollHeight - 20);
+});
+</script>
+
+{% endblock %}

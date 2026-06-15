@@ -1,0 +1,54 @@
+{% extends "layout.html" %}
+{% block title %}比对历史 - 论文对比系统{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h2>📋 比对运行历史</h2>
+  {% if runs %}
+  <table>
+    <thead>
+      <tr><th>Run ID</th><th>时间</th><th>参与论文</th><th>论文数</th><th>可比对数</th><th>最终排名</th><th>状态</th><th>操作</th></tr>
+    </thead>
+    <tbody>
+      {% for r in runs %}
+      <tr>
+        <td><strong>#{{ r.run_id }}</strong></td>
+        <td class="muted">{{ r.created_at[:19] }}</td>
+        <td>
+          {% for pid in r.paper_ids_parsed %}
+            <a href="/paper/{{ pid }}" class="mono">{{ pid }}</a>{% if not loop.last %}, {% endif %}
+          {% endfor %}
+        </td>
+        <td>{{ r.paper_ids_parsed|length }}</td>
+        <td>{{ r.total_pairs }}</td>
+        <td>
+          {% if r.has_final %}
+          <span class="tag tag-high">✓ 已完成</span>
+          {% else %}
+          <span class="tag tag-medium">仅积分</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if r.status == 'done' %}
+          <span class="tag tag-high">完成</span>
+          {% elif r.status == 'error' %}
+          <span class="tag tag-low">异常</span>
+          {% else %}
+          <span class="tag tag-medium">{{ r.status }}</span>
+          {% endif %}
+        </td>
+        <td><a href="/run/{{ r.run_id }}" class="btn btn-primary" style="font-size:11px;padding:4px 10px;">查看详情</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state">
+    <div class="icon">📭</div>
+    <p>还没有任何对比运行记录</p>
+    <p class="muted">请运行 special.py 进行论文对比，结果将自动存入数据库</p>
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}

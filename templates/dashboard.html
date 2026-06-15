@@ -1,0 +1,120 @@
+{% extends "layout.html" %}
+{% block title %}仪表盘 - 论文对比系统{% endblock %}
+{% block content %}
+
+<div class="stats-grid">
+  <div class="stat-box">
+    <div class="num">{{ total_papers }}</div>
+    <div class="label">已存储论文</div>
+  </div>
+  <div class="stat-box">
+    <div class="num">{{ total_cards }}</div>
+    <div class="label">表格卡片总数</div>
+  </div>
+  <div class="stat-box">
+    <div class="num">{{ normalized_count }}/{{ total_papers }}</div>
+    <div class="label">已标准化论文</div>
+  </div>
+  <div class="stat-box">
+    <div class="num">{{ recent_runs|length }}</div>
+    <div class="label">近期对比运行</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>📥 添加新论文</h2>
+  <form method="POST" action="/add" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+    <input type="text" name="arxiv_ids" placeholder="输入 arXiv ID，逗号或空格分隔（如 2409.04459, 2410.17552）"
+           style="flex:1;min-width:260px;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;">
+    <button type="submit" class="btn btn-primary" style="padding:10px 20px;font-size:14px;background:#27ae60;">📥 添加论文</button>
+  </form>
+  <p class="muted" style="margin-top:8px;">下载 arXiv 源码 → LLM 提取表格 → 自动标准化。已存在的论文会跳过，如需重新提取请在论文详情页操作。</p>
+</div>
+
+<div style="display:flex;gap:12px;margin:12px 0;align-items:center;flex-wrap:wrap;">
+  <span style="font-size:13px;color:var(--muted);">快捷操作:</span>
+  <form method="POST" action="/normalize" style="margin:0;" onsubmit="return confirm('将对所有卡片重新标准化？')">
+    <button type="submit" class="btn btn-primary" style="font-size:12px;padding:6px 14px;background:#8e44ad;">🔧 全部标准化</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>⚖️ 多论文对比排名</h2>
+  <form method="POST" action="/compare" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+    <input type="text" name="paper_ids" placeholder="输入 arXiv ID，逗号或空格分隔（如 2409.04459, 2410.17552）"
+           style="flex:1;min-width:300px;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;">
+    <button type="submit" class="btn btn-primary" style="padding:10px 20px;font-size:14px;">🚀 开始对比</button>
+  </form>
+  <p class="muted" style="margin-top:8px;">输入 2 篇或以上已在数据库中的论文 ID，系统将自动匹配数据集和指标，调用 LLM 打分排名。或直接在论文列表中点击"一键对比"与所有其他论文对比。</p>
+</div>
+
+<div class="card">
+  <h2>📚 论文列表</h2>
+  {% if papers %}
+  <table>
+    <thead>
+      <tr>
+        <th>#</th><th>arXiv ID</th><th>标题</th><th>卡片数</th><th>加载时间</th><th>操作</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in papers %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td><a href="/paper/{{ p.paper_id }}" class="mono">{{ p.paper_id }}</a></td>
+        <td>{{ (p.title or '（无标题）')[:60] }}</td>
+        <td>{{ p.card_count }}</td>
+        <td class="muted">{{ p.loaded_at[:10] if p.loaded_at else '' }}</td>
+        <td style="display:flex;gap:6px;">
+          <a href="/paper/{{ p.paper_id }}" class="btn btn-primary" style="font-size:11px;padding:4px 10px;">查看详情</a>
+          <form method="POST" action="/paper/{{ p.paper_id }}/compare-all" style="margin:0;" onsubmit="return confirm('将 {{ p.paper_id }} 与数据库中所有其他论文对比？\n这将调用 LLM 逐对打分，可能需要几分钟。')">
+            <button type="submit" class="btn btn-primary" style="font-size:11px;padding:4px 10px;background:#27ae60;">⚖️ 一键对比</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-state">
+    <div class="icon">📭</div>
+    <p>还没有存储任何论文</p>
+    <p class="muted">请先在命令行运行 step1_extract.py 下载提取论文</p>
+  </div>
+  {% endif %}
+</div>
+
+{% if recent_runs %}
+<div class="card">
+  <h2>🕐 近期对比运行</h2>
+  <table>
+    <thead>
+      <tr><th>Run ID</th><th>时间</th><th>参与论文</th><th>可比对数</th><th>最终排名</th><th>操作</th></tr>
+    </thead>
+    <tbody>
+      {% for r in recent_runs %}
+      <tr>
+        <td>#{{ r.run_id }}</td>
+        <td class="muted">{{ r.created_at[:19] }}</td>
+        <td>
+          {% for pid in r.paper_ids_parsed %}
+            <a href="/paper/{{ pid }}" class="mono">{{ pid[-6:] }}</a>{% if not loop.last %}, {% endif %}
+          {% endfor %}
+        </td>
+        <td>{{ r.total_pairs }}</td>
+        <td>
+          {% if r.has_final %}
+          <span class="tag tag-high">✓ 已完成</span>
+          {% else %}
+          <span class="tag tag-medium">仅积分</span>
+          {% endif %}
+        </td>
+        <td><a href="/run/{{ r.run_id }}" class="btn btn-primary" style="font-size:11px;padding:4px 10px;">查看详情</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% endblock %}

@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pip install:*)",
+      "Bash(/bin/ls -1 \"/Users/youchenbang/Desktop/毕业论文相关用表（同学）/具体的/\")",
+      "Bash(/bin/ls -1 \"/Users/youchenbang/Desktop/毕业论文相关用表（同学）/具体的/templates/\")",
+      "Bash(/bin/ls -la \"/Users/youchenbang/Desktop/毕业论文相关用表（同学）/具体的/__pycache__/\")"
+    ]
+  }
+}

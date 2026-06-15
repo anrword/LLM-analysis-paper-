@@ -1,0 +1,211 @@
+{% extends "layout.html" %}
+{% block title %}Run #{{ detail.run.run_id }} - 对比详情{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h2>🔬 Run #{{ detail.run.run_id }}</h2>
+  <div style="display:flex;gap:24px;font-size:14px;">
+    <span>📅 {{ detail.run.created_at[:19] }}</span>
+    <span>📄 论文数: {{ (detail.run.paper_ids|json_loads)|length }}</span>
+    <span>🔗 可比对数: {{ detail.run.total_pairs }}</span>
+    <span>状态:
+      {% if detail.run.status == 'done' %}
+      <span class="tag tag-high">完成</span>
+      {% else %}
+      <span class="tag tag-medium">{{ detail.run.status }}</span>
+      {% endif %}
+    </span>
+    <span>最终排名:
+      {% if detail.run.has_final %}
+      <span class="tag tag-high">✓ 已生成</span>
+      {% else %}
+      <span class="tag tag-medium">仅积分</span>
+      {% endif %}
+    </span>
+  </div>
+  <div style="margin-top:8px;">
+    <span class="muted">参与论文: </span>
+    {% set ids = detail.run.paper_ids|json_loads %}
+    {% for pid in ids %}
+      <a href="/paper/{{ pid }}" class="mono">{{ pid }}</a>{% if not loop.last %}, {% endif %}
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Phase 3 积分榜 -->
+{% if detail.scores %}
+<div class="card">
+  <h2>📊 Phase 3 — 积分排行榜</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>排名</th><th>论文</th><th>综合评分</th><th>进度</th>
+        <th>胜/负/平</th><th>高置信胜</th><th>参与对数</th><th>数据集覆盖</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in detail.scores %}
+      <tr style="{% if loop.index <= 3 %}font-weight:600;{% endif %}">
+        <td>
+          {% if loop.index == 1 %}🥇
+          {% elif loop.index == 2 %}🥈
+          {% elif loop.index == 3 %}🥉
+          {% else %}{{ loop.index }}
+          {% endif %}
+        </td>
+        <td>
+          <a href="/paper/{{ s.paper_id }}">{{ s.paper_id }}</a>
+          <div class="muted" style="font-weight:400;">{{ (s.title or '')[:40] }}</div>
+        </td>
+        <td><strong>{{ "%.3f"|format(s.score) }}</strong></td>
+        <td>
+          <div class="bar-wrap">
+            <div class="bar-fill" style="width:{{ (s.score * 100)|int }}%"></div>
+          </div>
+        </td>
+        <td>{{ s.win }}/{{ s.lose }}/{{ s.tie }}</td>
+        <td>{{ s.high_conf_wins }}</td>
+        <td>{{ s.match_count }}</td>
+        <td>{{ "%.0f%%"|format(s.dataset_coverage * 100) if s.dataset_coverage else '-' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted" style="margin-top:8px;">
+    计分规则: High 胜 +3, Medium 胜 +2, Low 胜 +1, 平局各 +1。
+    加权因子: 置信度权重 × 数据集覆盖度 × 指标常见性。
+  </p>
+</div>
+{% endif %}
+
+<!-- Phase 4 最终排名 -->
+{% if detail.rankings %}
+<div class="card">
+  <h2>🏆 Phase 4 — LLM 最终排名</h2>
+
+  {% set first = detail.rankings[0] %}
+  <div class="muted" style="margin-bottom:16px;">
+    总体可信度:
+    <span class="tag tag-{{ first.reliability|lower if first.reliability else 'medium' }}">
+      {{ first.reliability or '?' }}
+    </span>
+    — {{ first.reliability_reason[:120] if first.reliability_reason else '' }}
+  </div>
+
+  {% for r in detail.rankings %}
+  <div class="ranking-card">
+    <div class="rank-badge">
+      {% if r.rank == 1 %}🥇
+      {% elif r.rank == 2 %}🥈
+      {% elif r.rank == 3 %}🥉
+      {% else %}# What...{% endif %}
+    </div>
+    <div class="rank-body">
+      <h3>
+        <a href="/paper/{{ r.paper_id }}">{{ r.paper_id }}</a>
+        — {{ (r.title or '')[:50] }}
+      </h3>
+      <div style="display:flex;gap:12px;align-items:center;margin:8px 0;">
+        <span>综合评分: <strong>{{ "%.3f"|format(r.overall_score) }}</strong></span>
+        <div class="bar-wrap" style="flex:1;max-width:200px;">
+          <div class="bar-fill" style="width:{{ (r.overall_score * 100)|int }}%"></div>
+        </div>
+        <span class="tag tag-{{ r.confidence|lower }}">{{ r.confidence }}</span>
+      </div>
+      <p><strong>优势：</strong>{{ r.strengths[:100] }}</p>
+      <p><strong>劣势：</strong>{{ r.weaknesses[:100] }}</p>
+      <p><strong>结论：</strong>{{ r.verdict[:100] }}</p>
+    </div>
+  </div>
+  {% endfor %}
+
+  {% if first.overall_analysis %}
+  <div style="margin-top:20px;">
+    <h3>📝 总体分析</h3>
+    <div class="pre-wrap">{{ first.overall_analysis }}</div>
+  </div>
+  {% endif %}
+
+  {% set ds_breakdown = first.dataset_breakdown|json_loads %}
+  {% if ds_breakdown %}
+  <div style="margin-top:16px;">
+    <h3>📂 分数据集分析</h3>
+    {% for ds, desc in ds_breakdown.items() %}
+    <div style="margin:8px 0;padding:8px 12px;background:#f8f9fb;border-radius:6px;">
+      <strong>{{ ds }}:</strong> {{ desc[:200] }}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<!-- 所有 pairwise 结果 -->
+{% if detail.pairwise %}
+<div class="card">
+  <h2>🔍 所有 pairwise 对比（{{ detail.pairwise|length }} 对）</h2>
+
+  {% for pw in detail.pairwise %}
+  <div class="compare-item win-{{ pw.winner|lower }}">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+      <div>
+        <strong>{{ pw.card_id_a[-12:] }}</strong> ↔
+        <strong>{{ pw.card_id_b[-12:] }}</strong>
+      </div>
+      <div>
+        {% if pw.winner == 'A' %}
+        <span class="tag tag-high">{{ pw.paper_id_a }} 胜</span>
+        {% elif pw.winner == 'B' %}
+        <span class="tag tag-medium">{{ pw.paper_id_b }} 胜</span>
+        {% else %}
+        <span class="tag tag-tie">平局</span>
+        {% endif %}
+        <span class="tag tag-{{ pw.confidence|lower }}">{{ pw.confidence }}</span>
+        <span class="tag tag-tie">sim={{ "%.2f"|format(pw.sim) }}</span>
+        {% if pw.is_fallback %}
+        <span class="tag tag-low">兜底</span>
+        {% endif %}
+      </div>
+    </div>
+    <div style="display:flex;gap:16px;font-size:13px;color:var(--muted);margin:4px 0;">
+      <span>📂 {{ pw.dataset }}</span>
+      <span>📏 {{ pw.shared_metrics }}</span>
+    </div>
+    <p style="margin:4px 0;">{{ pw.summary[:120] }}</p>
+
+    <!-- 指标对比 -->
+    {% set mc = pw.metric_comparison|json_loads %}
+    {% if mc %}
+    <div style="margin-top:6px;">
+      <span class="toggle-summary" onclick="toggleBtn('mc-{{ pw.id }}', this)">展开指标详情 ▼</span>
+      <div id="mc-{{ pw.id }}" class="toggle-target" style="margin-top:4px;">
+        <table class="metric-table">
+          <tr><th>指标</th><th>A值</th><th>B值</th><th>差值</th><th>胜方</th></tr>
+          {% for mkey, mdata in mc.items() %}
+          <tr>
+            <td><strong>{{ mkey }}</strong></td>
+            <td class="mono">{{ mdata.value_a }}</td>
+            <td class="mono">{{ mdata.value_b }}</td>
+            <td class="mono">{{ mdata.difference }}</td>
+            <td><span class="tag tag-{{ 'high' if mdata.winner == 'A' else 'medium' if mdata.winner == 'B' else 'tie' }}">{{ mdata.winner }}</span></td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if pw.analysis %}
+    <div style="margin-top:6px;">
+      <span class="toggle-summary" onclick="toggleBtn('analysis-run-{{ pw.id }}', this)">展开 LLM 分析 ▼</span>
+      <div id="analysis-run-{{ pw.id }}" class="toggle-target" style="margin-top:4px;">
+        <div class="pre-wrap">{{ pw.analysis }}</div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% endblock %}

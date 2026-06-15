@@ -1,0 +1,141 @@
+{% extends "layout.html" %}
+{% block title %}{{ paper_a.paper_id }} vs {{ paper_b.paper_id }} - 对比详情{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h2>⚖️ 论文对比</h2>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+    <div>
+      <strong>A: <a href="/paper/{{ paper_a.paper_id }}">{{ paper_a.paper_id }}</a></strong>
+      <p class="muted">{{ paper_a.title[:80] }}</p>
+      <span>{{ paper_a.table_cards|length }} 张卡片</span>
+    </div>
+    <div>
+      <strong>B: <a href="/paper/{{ paper_b.paper_id }}">{{ paper_b.paper_id }}</a></strong>
+      <p class="muted">{{ paper_b.title[:80] }}</p>
+      <span>{{ paper_b.table_cards|length }} 张卡片</span>
+    </div>
+  </div>
+</div>
+
+<!-- 统计 -->
+<div class="stats-grid">
+  <div class="stat-box">
+    <div class="num">{{ total }}</div>
+    <div class="label">可比表格对</div>
+  </div>
+  <div class="stat-box">
+    <div class="num">{{ a_wins }}</div>
+    <div class="label">{{ paper_a.paper_id[-6:] }} 胜</div>
+  </div>
+  <div class="stat-box">
+    <div class="num">{{ b_wins }}</div>
+    <div class="label">{{ paper_b.paper_id[-6:] }} 胜</div>
+  </div>
+  <div class="stat-box">
+    <div class="num">{{ ties }}</div>
+    <div class="label">平局</div>
+  </div>
+  <div class="stat-box">
+    <div class="num">{{ high_conf }}</div>
+    <div class="label">高置信度</div>
+  </div>
+</div>
+
+{% if total == 0 %}
+<div class="empty-state">
+  <div class="icon">🔍</div>
+  <p>这两篇论文之间没有可比表格对</p>
+  <p class="muted">可能原因：数据集不重叠 / 指标键不匹配 / 尚未标准化</p>
+</div>
+{% else %}
+
+<!-- 按数据集分组 -->
+{% for ds, items in by_dataset.items() %}
+<div class="card">
+  <h3>📂 数据集: {{ ds }} （{{ items|length }} 对）</h3>
+  {% for pw in items %}
+  <div class="compare-item win-{{ pw.winner|lower }}">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div>
+        <strong>卡片:</strong>
+        <span class="muted">{{ pw.card_id_a.split('__')[-1] }}</span> vs
+        <span class="muted">{{ pw.card_id_b.split('__')[-1] }}</span>
+      </div>
+      <div>
+        {% if pw.winner == 'A' %}
+        <span class="tag tag-high">A 胜</span>
+        {% elif pw.winner == 'B' %}
+        <span class="tag tag-medium">B 胜</span>
+        {% else %}
+        <span class="tag tag-tie">平局</span>
+        {% endif %}
+        <span class="tag tag-{{ pw.confidence|lower }}">{{ pw.confidence }}</span>
+        <span class="muted">sim={{ "%.3f"|format(pw.sim) }}</span>
+      </div>
+    </div>
+    <p>{{ pw.summary[:100] }}</p>
+
+    <!-- 指标对比 -->
+    {% set mc = pw.metric_comparison|json_loads or {} %}
+    {% if mc %}
+    <div style="margin-top:8px;">
+      <span class="toggle-summary" onclick="toggleBtn('mc-{{ pw.id }}', this)">展开指标详情 ▼</span>
+      <div id="mc-{{ pw.id }}" class="toggle-target" style="margin-top:4px;">
+        <table class="metric-table">
+          <tr><th>指标</th><th>A值</th><th>B值</th><th>差值</th><th>胜方</th></tr>
+          {% for mkey, mdata in mc.items() %}
+          <tr>
+            <td><strong>{{ mkey }}</strong></td>
+            <td class="mono">{{ mdata.value_a }}</td>
+            <td class="mono">{{ mdata.value_b }}</td>
+            <td class="mono">{{ mdata.difference }}</td>
+            <td><span class="tag tag-{{ 'high' if mdata.winner == 'A' else 'medium' if mdata.winner == 'B' else 'tie' }}">{{ mdata.winner }}</span></td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- LLM 分析 -->
+    {% if pw.analysis %}
+    <div style="margin-top:8px;">
+      <span class="toggle-summary" onclick="toggleBtn('analysis-{{ pw.id }}', this)">展开 LLM 分析 ▼</span>
+      <div id="analysis-{{ pw.id }}" class="toggle-target" style="margin-top:4px;">
+        <div class="pre-wrap">{{ pw.analysis }}</div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- 卡片详情 -->
+    <div style="margin-top:8px;font-size:13px;">
+      <span class="toggle-summary" onclick="toggleBtn('cards-{{ pw.id }}', this)">查看卡片详情 ▼</span>
+      <div id="cards-{{ pw.id }}" class="toggle-target" style="margin-top:4px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div>
+            <strong>A: {{ pw.caption_a[:60] }}</strong>
+            <pre class="pre-wrap" style="max-height:150px;">{{ pw.card_data_a }}</pre>
+          </div>
+          <div>
+            <strong>B: {{ pw.caption_b[:60] }}</strong>
+            <pre class="pre-wrap" style="max-height:150px;">{{ pw.card_data_b }}</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {% if pw.confidence_reason %}
+    <p class="muted" style="margin-top:4px;">置信度说明: {{ pw.confidence_reason[:100] }}</p>
+    {% endif %}
+    {% if pw.is_fallback %}
+    <span class="tag tag-low">兜底逻辑</span>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+
+{% endif %}
+
+{% endblock %}
